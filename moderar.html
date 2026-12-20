@@ -1,0 +1,51 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Moderar el muro · Quatreros</title><style>
+body{margin:0 auto;padding:32px 16px;background:#100e0d;color:#faeace;font:16px system-ui}main{margin:auto}small,a{color:#fa8766;letter-spacing:2px;font-weight:bold}h1{font:900 clamp(26px,6vw,42px) Georgia;text-transform:uppercase}button{cursor:pointer}#muro{max-width:850px;text-align:left}
+#muro form,#muro .nota{border:1px solid #685445;padding:clamp(16px,3vw,32px);background:#191511;margin:16px 0}
+#muro input,#muro textarea{display:block;box-sizing:border-box;width:100%;margin:7px 0 18px;font:17px system-ui;color:#fff;background:#090909;border:1px solid #856e59;padding:12px}
+#muro button{background:#f8e7c7;color:#20140d;padding:12px 16px;font:bold 16px system-ui;margin:6px 8px 0 0}
+#muro button:hover{background:#fa765a}
+#muro button:disabled{opacity:.55}
+#muro p,#muro label,#muro .nota{font:17px/1.5 system-ui;overflow-wrap:anywhere;white-space:pre-wrap}
+#muro strong{color:#fa765a}
+#muro [hidden]{display:none}
+</style><main id="muro"><small>QUATREROS / COMUNIDAD</small><h1>Moderar el muro</h1><form id="moderar" method="post"><label>Clave de moderación<input type="password" required autocomplete="current-password"></label><button>Ver pendientes</button><button type="button" id="salir">Salir</button></form>
+<p id="estado" role="status"></p><div id="notas"></div><button hidden id="mas">Ver más</button></main><script>
+const el=id=>document.getElementById(id),panel=el('moderar'),estado=el('estado'),lista=el('notas'),mas=el('mas')
+ let clave='',ultimo=0
+ async function api(admin,data,cursor){
+  const op=admin?(data?.accion||'pendientes'):(data?'enviar':'leer')
+  const res=await fetch('https://script.google.com/macros/s/AKfycbxhDJ8TR0u21CvXpwhA7wFdN8DeTXSYUSG9nipwcUrpeg0n463dtTCN5UWpVNfWIxgB-Q/exec',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...data,op,antes:cursor,clave:admin?clave:undefined})})
+  const result=await res.json()
+  if(result.error)throw Error(({401:'Clave incorrecta.',429:'Espera un minuto antes de volver a intentarlo.',400:'Revisa el nombre y el comentario.'})[result.error]||'El muro no está disponible en este momento.')
+  return result
+ }
+ async function cargar(extra=false){
+  if(!extra){lista.replaceChildren();ultimo=0}
+  mas.hidden=true
+  estado.textContent="Consultando mensajes…"
+  try{
+   const filas=await api(!!clave,null,ultimo)
+   if(!Array.isArray(filas))throw Error()
+   
+   estado.textContent=clave?'Mensajes pendientes':lista.children.length||filas.length?'Comentarios publicados':'Todavía no hay comentarios publicados.'
+   if(clave&&!filas.length&&!extra)estado.textContent='No hay mensajes pendientes.'
+   for(const f of filas){
+    ultimo=f.id
+    const nota=document.createElement('div'),titulo=document.createElement('strong'),p=document.createElement('p')
+    nota.className='nota';titulo.textContent=f.nombre+' · '+new Date(f.fecha).toLocaleDateString('es-ES');p.textContent=f.mensaje;nota.append(titulo,p)
+    if(clave)for(const accion of ['aprobar','eliminar']){
+     const b=document.createElement('button');b.textContent=accion==='aprobar'?'Aprobar':'Eliminar'
+     b.onclick=async()=>{if(accion==='eliminar'&&!confirm('¿Eliminar este comentario?'))return
+      try{await api(true,{accion,id:f.id});nota.remove();estado.textContent=accion==='aprobar'?'Comentario publicado.':'Comentario eliminado.'}catch(e){estado.textContent=e.message}}
+     nota.append(b)
+    }
+    lista.append(nota)
+   }
+   mas.hidden=filas.length<20
+  }catch(e){estado.textContent=e.message==="Clave incorrecta."?e.message:"No se pudo consultar el muro. Vuelve a intentarlo."}
+ }
+ mas.onclick=()=>cargar(true)
+
+panel.onsubmit=e=>{e.preventDefault();clave=panel.querySelector('input').value;panel.reset();cargar()}
+el('salir').onclick=()=>{clave='';panel.reset();lista.replaceChildren();location.replace('/#muro')}
+</script></html>
