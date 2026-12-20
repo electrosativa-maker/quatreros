@@ -137,7 +137,11 @@ header#inicio nav{padding:5px 0 7px}
 #muro strong{color:#fa765a}
 #muro [hidden]{display:none}
 </style><small>QUATREROS / COMUNIDAD</small><h2>Muro de comentarios</h2>
-<p><a href="https://quatreros-web.pages.dev/#muro" target="_blank" rel="noopener">Abrir el muro y dejar un comentario ↗</a></p><p>Si el muro no carga, escríbenos a <a href="mailto:quatreros10@gmail.com">quatreros10@gmail.com</a>.</p></section>
+<form id="escribir"><label>Nombre o apodo<input name="nombre" maxlength="45" required></label><label>Comentario<textarea name="mensaje" rows="4" maxlength="800" required></textarea></label><input hidden name="web" autocomplete="off">
+<p>Guardamos los mensajes en Google Apps Script. Revisamos cada mensaje antes de publicar tu nombre y comentario.</p><button disabled>Enviar para revisión</button><p role="status"></p></form>
+<form id="moderar" hidden><label>Clave de moderación<input type="password" required autocomplete="current-password"></label><button>Ver pendientes</button><button type="button" id="salir">Salir</button></form>
+<p id="estado" role="status"></p><div id="notas"></div><button hidden id="mas">Ver más</button></section>
+
 <section id="contacto"><h2>Contacto y contratación</h2><a href="mailto:quatreros10@gmail.com">quatreros10@gmail.com</a></section><footer><a href="https://www.instagram.com/quatrero.s/">Instagram ↗ @quatrero.s</a><a href="#inicio">Volver arriba ↑</a></footer>
 <dialog aria-label="Fotografías"><img alt=""><div><button aria-label="Anterior" onclick="show(pos-1)">←</button><output></output><button aria-label="Siguiente" onclick="show(pos+1)">→</button><button aria-label="Cerrar" onclick="box.close()">×</button></div></dialog>
 <aside id="deck" hidden aria-label="Reproductor"><div id="now" aria-live="polite"></div><audio controls preload="none"></audio><button type="button" aria-label="Cerrar reproductor">×</button></aside>
@@ -230,7 +234,51 @@ if(location.protocol.startsWith('http'))document.querySelectorAll('.audiozip').f
 })()
 </script>
 <script>
-function abrirModeracion(){if(location.hash==='#moderar')location.replace('https://quatreros-web.pages.dev/#moderar')}
-window.addEventListener('hashchange',abrirModeracion)
-abrirModeracion()
+;(()=>{
+ const el=id=>document.getElementById(id),form=el('escribir'),panel=el('moderar'),estado=el('estado'),lista=el('notas'),mas=el('mas'),boton=form.querySelector('button'),aviso=form.querySelector('p[role]')
+ let clave='',ultimo=0
+ async function api(admin,data,cursor){
+  const op=admin?(data?.accion||'pendientes'):(data?'enviar':'leer')
+  const res=await fetch('https://script.google.com/macros/s/AKfycbxhDJ8TR0u21CvXpwhA7wFdN8DeTXSYUSG9nipwcUrpeg0n463dtTCN5UWpVNfWIxgB-Q/exec',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...data,op,antes:cursor,clave:admin?clave:undefined})})
+  const result=await res.json()
+  if(result.error)throw Error(({401:'Clave incorrecta.',429:'Espera un minuto antes de volver a intentarlo.',400:'Revisa el nombre y el comentario.'})[result.error]||'El muro no está disponible en este momento.')
+  return result
+ }
+ async function cargar(extra=false){
+  if(!extra){lista.replaceChildren();ultimo=0}
+  mas.hidden=true
+  try{
+   const filas=await api(!!clave,null,ultimo)
+   if(!Array.isArray(filas))throw Error()
+   boton.disabled=false
+   estado.textContent=clave?'Mensajes pendientes':lista.children.length||filas.length?'Comentarios publicados':'Todavía no hay comentarios publicados.'
+   if(clave&&!filas.length&&!extra)estado.textContent='No hay mensajes pendientes.'
+   for(const f of filas){
+    ultimo=f.id
+    const nota=document.createElement('div'),titulo=document.createElement('strong'),p=document.createElement('p')
+    nota.className='nota';titulo.textContent=f.nombre+' · '+new Date(f.fecha).toLocaleDateString('es-ES');p.textContent=f.mensaje;nota.append(titulo,p)
+    if(clave)for(const accion of ['aprobar','eliminar']){
+     const b=document.createElement('button');b.textContent=accion==='aprobar'?'Aprobar':'Eliminar'
+     b.onclick=async()=>{if(accion==='eliminar'&&!confirm('¿Eliminar este comentario?'))return
+      try{await api(true,{accion,id:f.id});nota.remove();estado.textContent=accion==='aprobar'?'Comentario publicado.':'Comentario eliminado.'}catch(e){estado.textContent=e.message}}
+     nota.append(b)
+    }
+    lista.append(nota)
+   }
+   mas.hidden=filas.length<20
+  }catch(e){estado.textContent=e.message||'El muro aún no está activo.'}
+ }
+ mas.onclick=()=>cargar(true)
+ form.onsubmit=async e=>{
+  e.preventDefault();boton.disabled=true
+  try{await api(false,Object.fromEntries(new FormData(form)));form.reset();aviso.textContent='¡Gracias! Tu comentario está pendiente de aprobación.'}
+  catch(err){aviso.textContent=err.message}finally{boton.disabled=false}
+ }
+ panel.onsubmit=e=>{e.preventDefault();clave=panel.querySelector('input').value;panel.reset();cargar()}
+ el('salir').onclick=()=>{clave='';location.hash='muro';location.reload()}
+ if(!/^https?:$/.test(location.protocol)){aviso.textContent='Vista previa local. El envío estará disponible cuando se active el muro en la web.';return}
+ function abrir(){if(location.hash==='#moderar'){panel.hidden=false;form.hidden=true;lista.replaceChildren();mas.hidden=true;estado.textContent='';panel.scrollIntoView()}}
+ window.addEventListener('hashchange',abrir)
+ if(location.hash==='#moderar')abrir();else cargar()
+})()
 </script></html>
