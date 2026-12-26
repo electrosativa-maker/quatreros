@@ -1,0 +1,80 @@
+name: IndexNow - Quatreros
+on:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+  workflow_dispatch:
+    inputs:
+      notify:
+        description: 'Enviar a IndexNow (dejar sin marcar para una prueba)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: quatreros-indexnow-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  indexnow:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SITE_URL: https://quatreros.com/
+      INDEXNOW_KEY: 3d5bd45175524fd88d7ce79d709b7ec0
+    steps:
+      - name: Esperar a que esté publicada la versión exacta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$RUNNER_TEMP/indexnow-expected.html"
+          live="$RUNNER_TEMP/indexnow-live.html"
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github.raw+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/index.html?ref=$GITHUB_SHA" \
+            -o "$expected"
+          test -s "$expected"
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent --show-error --location --max-time 15 \
+              "${SITE_URL}?indexnow_check=${GITHUB_SHA}" -o "$live" \
+              && cmp -s "$expected" "$live"; then
+              echo "Versión publicada verificada."
+              exit 0
+            fi
+            echo "Esperando despliegue (intento $attempt de 20)."
+            if [ "$attempt" -lt 20 ]; then sleep 15; fi
+          done
+          echo "::error::La versión publicada aún no coincide. No se ha enviado ninguna URL."
+          exit 1
+      - name: Comprobar archivo de verificación
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$(curl --fail --silent --show-error --location --max-time 20 "${SITE_URL}${INDEXNOW_KEY}.txt")"
+          if [ "$key" != "$INDEXNOW_KEY" ]; then
+            echo "::error::No coincide la clave de verificación."
+            exit 1
+          fi
+          echo "Archivo de verificación correcto."
+      - name: Notificar a IndexNow
+        if: ${{ github.event_name == 'push' || inputs.notify == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --max-time 30 --get \
+            --data-urlencode "url=$SITE_URL" \
+            --data-urlencode "key=$INDEXNOW_KEY" \
+            --output "$RUNNER_TEMP/indexnow-response.txt" \
+            --write-out '%{http_code}' 'https://api.indexnow.org/indexnow')"
+          case "$status" in
+            200) echo "IndexNow: URL aceptada (200)." ;;
+            202) echo "IndexNow: URL recibida; validación pendiente (202)." ;;
+            *) echo "::error::IndexNow respondió HTTP $status"; exit 1 ;;
+          esac
+      - name: Prueba sin envío
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.notify == false }}
+        run: echo "Prueba correcta. No se ha enviado otra notificación."
